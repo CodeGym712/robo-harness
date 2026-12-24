@@ -1,0 +1,442 @@
+{
+  "model": "Qwen/Qwen3.8-27B-FP8",
+  "simulator": "MuJoCo 3.3.0 (rigid-body gravity=-9.81, friction, obstacle contact)",
+  "llm_calls": 108,
+  "p50_latency_ms": 429.7,
+  "p95_latency_ms": 481.5,
+  "avg_prompt_tokens": 467.6,
+  "avg_completion_tokens": 52.0,
+  "parse_fallbacks": 0,
+  "distilled_lessons": 2,
+  "arms": [
+    {
+      "arm": "ArmA_Bare_LLM",
+      "n": 12,
+      "sr": 16.7,
+      "avg_turns": 1.42,
+      "avg_recoveries": 0.0,
+      "clamped_total": 8,
+      "blocked_total": 0,
+      "episodes": [
+        {
+          "ep_id": "ArmA_Bare_LLM_ep0",
+          "task_family": "standard_transfer",
+          "seed": 201,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep1",
+          "task_family": "standard_transfer",
+          "seed": 202,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep2",
+          "task_family": "obstacle_transfer",
+          "seed": 203,
+          "physical_success": false,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep3",
+          "task_family": "obstacle_transfer",
+          "seed": 204,
+          "physical_success": false,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep4",
+          "task_family": "obstacle_transfer",
+          "seed": 205,
+          "physical_success": false,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep5",
+          "task_family": "low_friction_pick",
+          "seed": 206,
+          "physical_success": false,
+          "turns": 1,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep6",
+          "task_family": "low_friction_pick",
+          "seed": 207,
+          "physical_success": false,
+          "turns": 1,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep7",
+          "task_family": "low_friction_pick",
+          "seed": 208,
+          "physical_success": false,
+          "turns": 1,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep8",
+          "task_family": "obstacle_low_friction",
+          "seed": 209,
+          "physical_success": false,
+          "turns": 1,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep9",
+          "task_family": "obstacle_low_friction",
+          "seed": 210,
+          "physical_success": false,
+          "turns": 1,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep10",
+          "task_family": "obstacle_low_friction",
+          "seed": 211,
+          "physical_success": false,
+          "turns": 1,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmA_Bare_LLM_ep11",
+          "task_family": "obstacle_low_friction",
+          "seed": 212,
+          "physical_success": false,
+          "turns": 1,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        }
+      ]
+    },
+    {
+      "arm": "ArmB_Harness_Monitor_Recovery",
+      "n": 12,
+      "sr": 75.0,
+      "avg_turns": 3.75,
+      "avg_recoveries": 1.75,
+      "clamped_total": 8,
+      "blocked_total": 0,
+      "episodes": [
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep0",
+          "task_family": "standard_transfer",
+          "seed": 201,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep1",
+          "task_family": "standard_transfer",
+          "seed": 202,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep2",
+          "task_family": "obstacle_transfer",
+          "seed": 203,
+          "physical_success": true,
+          "turns": 4,
+          "recoveries": 2,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep3",
+          "task_family": "obstacle_transfer",
+          "seed": 204,
+          "physical_success": true,
+          "turns": 4,
+          "recoveries": 2,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep4",
+          "task_family": "obstacle_transfer",
+          "seed": 205,
+          "physical_success": true,
+          "turns": 4,
+          "recoveries": 2,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep5",
+          "task_family": "low_friction_pick",
+          "seed": 206,
+          "physical_success": true,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep6",
+          "task_family": "low_friction_pick",
+          "seed": 207,
+          "physical_success": true,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep7",
+          "task_family": "low_friction_pick",
+          "seed": 208,
+          "physical_success": true,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep8",
+          "task_family": "obstacle_low_friction",
+          "seed": 209,
+          "physical_success": false,
+          "turns": 5,
+          "recoveries": 3,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep9",
+          "task_family": "obstacle_low_friction",
+          "seed": 210,
+          "physical_success": true,
+          "turns": 5,
+          "recoveries": 3,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep10",
+          "task_family": "obstacle_low_friction",
+          "seed": 211,
+          "physical_success": false,
+          "turns": 5,
+          "recoveries": 3,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        },
+        {
+          "ep_id": "ArmB_Harness_Monitor_Recovery_ep11",
+          "task_family": "obstacle_low_friction",
+          "seed": 212,
+          "physical_success": false,
+          "turns": 5,
+          "recoveries": 3,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "SLIP"
+        }
+      ]
+    },
+    {
+      "arm": "ArmC_FrozenMemory_Unseen",
+      "n": 12,
+      "sr": 83.3,
+      "avg_turns": 2.67,
+      "avg_recoveries": 0.67,
+      "clamped_total": 3,
+      "blocked_total": 0,
+      "episodes": [
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep0",
+          "task_family": "standard_transfer",
+          "seed": 201,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep1",
+          "task_family": "standard_transfer",
+          "seed": 202,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep2",
+          "task_family": "obstacle_transfer",
+          "seed": 203,
+          "physical_success": false,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep3",
+          "task_family": "obstacle_transfer",
+          "seed": 204,
+          "physical_success": false,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep4",
+          "task_family": "obstacle_transfer",
+          "seed": 205,
+          "physical_success": true,
+          "turns": 4,
+          "recoveries": 2,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep5",
+          "task_family": "low_friction_pick",
+          "seed": 206,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep6",
+          "task_family": "low_friction_pick",
+          "seed": 207,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 1,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep7",
+          "task_family": "low_friction_pick",
+          "seed": 208,
+          "physical_success": true,
+          "turns": 2,
+          "recoveries": 0,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "NONE"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep8",
+          "task_family": "obstacle_low_friction",
+          "seed": 209,
+          "physical_success": true,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep9",
+          "task_family": "obstacle_low_friction",
+          "seed": 210,
+          "physical_success": true,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep10",
+          "task_family": "obstacle_low_friction",
+          "seed": 211,
+          "physical_success": true,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        },
+        {
+          "ep_id": "ArmC_FrozenMemory_Unseen_ep11",
+          "task_family": "obstacle_low_friction",
+          "seed": 212,
+          "physical_success": true,
+          "turns": 3,
+          "recoveries": 1,
+          "clamped": 0,
+          "blocked": 0,
+          "last_fault": "STALL"
+        }
+      ]
+    }
+  ]
+}

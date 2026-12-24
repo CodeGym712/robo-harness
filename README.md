@@ -1,18 +1,18 @@
-# RoboHarness
+# RoboHarness (v0.5)
 
-Lightweight, zero-dependency **Robot-Use Agent Harness** for embodied manipulation & robotics deployment — featuring an **MCP-compatible Tool Contract**, **Deterministic Safety Arbitration**, **Execution Telemetry Monitoring & Forward Recovery**, **Seen/Unseen Cross-Episode Episodic Memory**, and **Unitree G1 SDK2 Safe Adapter**.
+Lightweight **Robot-Use Agent Harness** for embodied manipulation & robotics deployment — featuring an **MCP-compatible Tool Contract**, **5-Layer Deterministic Safety Arbitration**, **Execution Telemetry Monitoring & Forward Recovery**, **Seen/Unseen Cross-Episode Episodic Memory**, **Real MuJoCo 3.3 Physics Adapter**, and **Unitree G1 SDK2 Safe Adapter**.
 
 > **Design Philosophy & Honesty Boundary**:
-> - Built for clean **Sim/Real decoupling** without private lab weights.
+> - Clean **Sim/Real decoupling** with zero private lab weights (`pip install mujoco` runs real 3D physics out of the box).
 > - Physical robots cannot "rollback" reality — this harness strictly separates **offline JSONL trace replay** from **forward-only physical recovery** (`hold` / `retract` / `home`).
-> - The built-in 3-arm benchmark below runs on a **deterministic fault-injected stateful environment** for instant, reproducible offline CI verification; `OpenAICompatiblePlanner` and `UnitreeG1SDK2Adapter` provide drop-in hooks for live LLM APIs (Qwen / DeepSeek / OpenAI) and real SDK2/MuJoCo backends.
+> - Live physics + LLM benchmark results below are strictly **Zero-Oracle** (`check_physical_success_offline()` is only called after episode termination) with `EpisodicMemory.freeze()` enforced before evaluating disjoint `Unseen` seeds.
 
 ---
 
 ## Architecture
 
 ```text
-User Goal + Policy/LLM Planner (OpenAI-Compatible or Deterministic)
+User Goal + LLM Planner (OpenAI-Compatible HTTP: Qwen / DeepSeek / OpenAI)
                          │
                          ▼
 ┌───────────────────────────────────────────────────────────────────┐
@@ -28,33 +28,44 @@ User Goal + Policy/LLM Planner (OpenAI-Compatible or Deterministic)
 └────────────────────────┬───────────────────────┬──────────────────┘
                          │ MCP / JSON-RPC 2.0    │ RobotAdapter Protocol
                          ▼                       ▼
-              [MCPToolBridge]         [Mock / Sim / UnitreeG1SDK2Adapter]
-          (tools/list, tools/call)     (Joint Clamp + 200ms Heartbeat Watchdog)
+              [MCPToolBridge]         [MuJoCo 3.3 / Mock / Unitree G1 SDK2]
+          (tools/list, tools/call)     (Real Rigid-Body Physics / Joint Clamp)
 ```
 
 ---
 
-## Quick Start (Runs in <1s, Pure Python 3.10+)
+## Benchmark 1: Real MuJoCo 3.3 Physics + Live `Qwen/Qwen3.8-27B-FP8` API (Unseen N=12)
+
+Evaluated on a self-contained **MuJoCo 3.3.0** 3-DOF Cartesian arm + 2-finger parallel gripper tabletop environment (`gravity = -9.81 m/s²`, real rigid-body contact friction, and `0.15 m` obstacle pillar) across 4 task families (`standard_transfer`, `obstacle_transfer`, `low_friction_pick`, `obstacle_low_friction`). Raw JSON log: [`eval/results_mujoco_qwen_v05.json`](eval/results_mujoco_qwen_v05.json).
+
+- **Live LLM Telemetry** (`108` HTTP calls, zero parse fallbacks): **P50 = `429.7 ms`**, **P95 = `481.5 ms`**, Avg Prompt = `467.6` tokens, Avg Completion = `52.0` tokens.
+- **Zero-Leakage Protocol**: Arm C distills lessons on 4 `Seen` seeds (`101–104`), calls `memory.freeze()`, and is evaluated read-only on 12 strictly disjoint `Unseen` seeds (`201–212`).
+
+| Experiment Arm | Unseen N | Physical SR (MuJoCo) | Avg Turns | Avg Recoveries | Safety Clamps |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Arm A** (Bare Qwen-27B, no monitor/recovery) | 12 | **16.7%** (2/12) | 1.42 | 0.00 | 8 |
+| **Arm B** (+ SafetyArbiter + Monitor + Forward Recovery) | 12 | **75.0%** (9/12) | 3.75 | 1.75 | 8 |
+| **Arm C** (+ Frozen EpisodicMemory, Unseen) | 12 | **83.3%** (10/12) | **2.67** (-28.8%) | **0.67** (-61.7%) | **3** |
+
+*Key finding*: On the hardest combined `obstacle_low_friction` tasks, physical SR improved from **0/4 (Arm A) → 1/4 (Arm B) → 4/4 (Arm C)** via frozen cross-episode memory without updating model weights, while `SafetyArbiter` safely clamped 19 out-of-bounds Z/workspace coordinates emitted by the LLM across runs.
+
+---
+
+## Benchmark 2: Offline CI Fault-Injection Suite (Zero Deps, <1s)
 
 ```bash
-# 1. Run full unit & integration test suite (9 tests covering all 8 modules)
+# 1. Run full unit & integration test suite (9 tests, pure Python stdlib)
 python -m unittest discover -s tests -v
 
-# 2. Run reproducible 3-arm Seen/Unseen fault-injection ablation
+# 2. Run deterministic offline 3-arm ablation (Unseen N=24)
 python eval/run_ablation.py
+
+# 3. Run real MuJoCo 3.3 + OpenAI-compatible LLM benchmark (requires `pip install mujoco` & OPENAI_API_KEY)
+OPENAI_API_BASE="https://api.deepseek.com/v1/chat/completions" \
+OPENAI_MODEL="deepseek-chat" \
+OPENAI_API_KEY="sk-..." \
+python eval/run_mujoco_qwen_benchmark.py
 ```
-
----
-
-## Deterministic Fault-Injection Benchmark (Offline CI, Unseen N=24)
-
-All 3 arms use identical structured tool calling and fixed seeds across 4 task families (`fragile_pick_place`, `occluded_drawer_place`, `fragile_stack`, `standard_transfer`). For **Arm C**, `EpisodicMemory` distills lessons on 12 `Seen` episodes and calls `memory.freeze()` before evaluating on 24 strictly disjoint `Unseen` seeds (zero test-set leakage).
-
-| Experiment Arm | Unseen N | Success Rate | Avg Turns | Avg Recoveries | Avg Prompt Tokens |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Arm A** (Baseline, no recovery/memory) | 24 | **33.3%** | 1.33 | 0.00 | 75 |
-| **Arm B** (+ Telemetry Monitor & Forward Recovery) | 24 | **100.0%** | 3.33 | 1.33 | 227 |
-| **Arm C** (+ Frozen Episodic Memory, Unseen) | 24 | **100.0%** | **2.33** (-30%) | **0.33** (-75%) | 231 |
 
 ---
 
@@ -68,14 +79,7 @@ All 3 arms use identical structured tool calling and fixed seeds across 4 task f
 | `src/robo_harness/memory.py` | Cross-episode JSONL `EpisodicMemory` with `freeze()` leakage guard |
 | `src/robo_harness/agent_loop.py` | Bounded FSM `AgentLoop`, 3-part `ContextCompressor`, `TraceLogger`, `OpenAICompatiblePlanner` |
 | `src/robo_harness/mcp_bridge.py` | MCP-compatible JSON-RPC 2.0 `tools/list` & `tools/call` server bridge |
-| `src/robo_harness/adapter_base.py` | Unified `RobotAdapter` protocol + deterministic `MockRobotAdapter` |
+| `src/robo_harness/mujoco_adapter.py` | Real MuJoCo 3.3 3-DOF + 2-finger rigid-body tabletop manipulation adapter |
 | `src/robo_harness/g1_sdk2_adapter.py` | Unitree G1 SDK2 adapter with joint step/range clamping, 200ms watchdog, and `dry_run` mode |
-| `eval/run_ablation.py` | Fixed-seed 3-arm Seen/Unseen evaluation script |
-| `tests/` | Full offline CI test suite (GitHub Actions enabled) |
-
----
-
-## Roadmap (Next Steps)
-- [ ] Plug `LeRobot` (`PushT` / `LIBERO`) public pretrained policies into `SimAdapter`
-- [ ] Run live Qwen/DeepSeek `OpenAICompatiblePlanner` comparison logs on MuJoCo tasks
-- [ ] Record sync vs. monitored forward-recovery demo GIFs
+| `eval/run_mujoco_qwen_benchmark.py` | Real MuJoCo 3.3 + live OpenAI-compatible LLM 3-arm benchmark |
+| `tests/` | Offline CI unit & integration test suite (GitHub Actions enabled) |
