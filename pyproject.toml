@@ -1,13 +1,18 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "robo-harness"
-version = "0.1.0"
-description = "Lightweight Robot-Use Agent Harness with MCP Tool Contract, Safety Arbitration, Forward Recovery, and Seen/Unseen Evaluation."
+version = "1.0.0"
+description = "Dual-Rate Safety-Bounded Embodied Agent Harness with Spec-Compliant MCP stdio Server, Real MuJoCo 3.x Physics, and Frozen EpisodicMemory"
+readme = "README.md"
 requires-python = ">=3.10"
+license = {text = "MIT"}
 dependencies = []
+
+[project.optional-dependencies]
+mujoco = ["mujoco>=3.1.0", "numpy>=1.24.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

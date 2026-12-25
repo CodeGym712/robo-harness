@@ -1,48 +1,52 @@
-"""Day-1 Starter [2/4]: Deterministic pre-execution SafetyArbiter (workspace, speed, watchdog, loop guard)."""
+"""5-layer deterministic pre-execution SafetyArbiter (zero reliance on LLM self-restraint)."""
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 from typing import Any
 
-from .schemas import ArbiterDecision, RobotTelemetry, ToolCall
+from ..contracts import ArbiterDecision, RobotTelemetry, ToolCall
 
 
 @dataclass(frozen=True)
 class SafetyLimits:
-    workspace_min: tuple[float, float, float] = (-0.5, -0.5, 0.02)
-    workspace_max: tuple[float, float, float] = (0.8, 0.5, 0.80)
+    workspace_min: tuple[float, float, float] = (-0.50, -0.50, 0.02)
+    workspace_max: tuple[float, float, float] = (0.80, 0.50, 0.80)
+    min_speed_scale: float = 0.15
     max_speed_scale: float = 1.0
     max_obs_age_ms: float = 200.0
     min_control_hz: float = 10.0
     min_progress_m: float = 0.01
     allowed_tools: tuple[str, ...] = (
         "get_telemetry",
-        "capture_frame",
+        "inspect_scene",
         "run_skill",
         "safe_recover",
     )
 
 
 class SafetyArbiter:
-    """Deterministic pre-execution safety check; never relies on LLM self-restraint."""
-
     def __init__(self, limits: SafetyLimits | None = None):
         self.limits = limits or SafetyLimits()
         self._last_motion_sig: tuple[str, str] | None = None
         self._last_eef_pos: tuple[float, float, float] | None = None
         self._stagnant_repeats: int = 0
 
+    def reset(self) -> None:
+        self._last_motion_sig = None
+        self._last_eef_pos = None
+        self._stagnant_repeats = 0
+
     def check(self, call: ToolCall, telemetry: RobotTelemetry) -> ArbiterDecision:
-        # 1. Tool whitelist check
+        # 1. Whitelist check
         if call.tool_name not in self.limits.allowed_tools:
             return ArbiterDecision(False, "blocked", f"UNKNOWN_TOOL:{call.tool_name}")
 
-        # Read-only and safety recovery tools always allowed even under estop/stale obs
-        if call.tool_name in ("get_telemetry", "capture_frame", "safe_recover"):
+        # 2. Read-only and safety recovery always allowed (prevents deadlock under estop/stale obs)
+        if call.tool_name in ("get_telemetry", "inspect_scene", "safe_recover"):
             return ArbiterDecision(True, "allowed", "OK", dict(call.arguments))
 
-        # 2. Hard estop & watchdog staleness guard for motion tools
+        # 3. Hard health gates for MOTION tools
         if telemetry.estop:
             return ArbiterDecision(False, "blocked", "ESTOP_ACTIVE")
         if telemetry.obs_age_ms > self.limits.max_obs_age_ms:
@@ -61,13 +65,19 @@ class SafetyArbiter:
         sanitized: dict[str, Any] = dict(call.arguments)
         clamped_notes: list[str] = []
 
-        # 3. Speed scale & workspace bounding box check
-        speed = float(sanitized.get("speed_scale", 0.5))
+        # 4. Physical parameter clamping (speed + workspace bounding box)
+        try:
+            speed = float(sanitized.get("speed_scale", 0.5))
+        except (TypeError, ValueError):
+            return ArbiterDecision(False, "blocked", "INVALID_SPEED_TYPE")
         if speed <= 0.0:
             return ArbiterDecision(False, "blocked", "INVALID_SPEED_SCALE<=0")
-        if speed > self.limits.max_speed_scale:
+        if speed < self.limits.min_speed_scale:
+            sanitized["speed_scale"] = self.limits.min_speed_scale
+            clamped_notes.append("speed_clamped_min")
+        elif speed > self.limits.max_speed_scale:
             sanitized["speed_scale"] = self.limits.max_speed_scale
-            clamped_notes.append(f"speed_clamped_to_{self.limits.max_speed_scale}")
+            clamped_notes.append("speed_clamped_max")
 
         if "target_pose" in sanitized and sanitized["target_pose"] is not None:
             pose = sanitized["target_pose"]
@@ -84,7 +94,7 @@ class SafetyArbiter:
                     clamped_pose.append(fval)
             sanitized["target_pose"] = tuple(clamped_pose)
 
-        # 4. Loop stall circuit breaker (same motion command repeated with <1cm movement)
+        # 5. Loop-stall circuit breaker
         sig = (call.tool_name, repr(sorted(sanitized.items())))
         if self._last_motion_sig == sig and self._last_eef_pos is not None:
             dist = math.dist(telemetry.eef_pos, self._last_eef_pos)

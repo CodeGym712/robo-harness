@@ -1,10 +1,11 @@
-"""Unitree G1 SDK2 RobotAdapter with joint clamping, 200ms watchdog, and dry-run loopback testing."""
+"""Unitree G1 SDK2 RobotAdapter with dual joint clamping, 200ms heartbeat watchdog, and dry-run mode."""
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Any
 
-from .schemas import RobotTelemetry, ToolResult
+from ..contracts import RobotTelemetry, ToolResult
 
 
 @dataclass(frozen=True)
@@ -17,11 +18,6 @@ class G1SafetyConfig:
 
 
 class UnitreeG1SDK2Adapter:
-    """
-    Safe Unitree G1 SDK2 adapter implementing the unified RobotAdapter protocol.
-    Supports `dry_run=True` for deterministic CI / offline testing without physical hardware.
-    """
-
     def __init__(self, network_interface: str = "eth0", dry_run: bool = True, cfg: G1SafetyConfig | None = None):
         self.network_interface = network_interface
         self.dry_run = dry_run
@@ -34,6 +30,13 @@ class UnitreeG1SDK2Adapter:
 
     def simulate_heartbeat(self, age_ms: float = 5.0) -> None:
         self._last_heartbeat_ms = time.time() * 1000.0 - age_ms
+
+    def step_idle(self) -> None:
+        if self.dry_run:
+            self._last_heartbeat_ms = time.time() * 1000.0
+
+    def inspect_scene(self) -> dict[str, Any]:
+        return {"platform": "unitree_g1_sdk2", "dry_run": self.dry_run, "damping_mode": self._damping_mode}
 
     def get_telemetry(self) -> RobotTelemetry:
         now_ms = time.time() * 1000.0
@@ -53,7 +56,6 @@ class UnitreeG1SDK2Adapter:
         clamped = False
         out: list[float] = []
         for cur, tgt in zip(self._joints, targets):
-            # Step-rate limit + absolute joint range limit
             delta = max(-self.cfg.max_joint_step_rad, min(self.cfg.max_joint_step_rad, tgt - cur))
             if abs(delta - (tgt - cur)) > 1e-9:
                 clamped = True
@@ -76,18 +78,11 @@ class UnitreeG1SDK2Adapter:
             self._damping_mode = True
             return ToolResult("g1", False, "WATCHDOG_EXPIRED", "Entered damping mode due to stale SDK2 heartbeat.", 0.1, tel)
         if not self.dry_run:
-            return ToolResult("g1", False, "SDK2_UNCONNECTED", f"Real SDK2 channel on {self.network_interface} requires unitree_sdk2py runtime.", 0.1, tel)
+            return ToolResult("g1", False, "SDK2_UNCONNECTED", f"Live SDK2 channel on {self.network_interface} requires unitree_sdk2py runtime.", 0.1, tel)
         if target_pose is not None:
             self._eef_pos = target_pose
         self._damping_mode = False
-        return ToolResult(
-            call_id="g1_dry",
-            ok=True,
-            error_code=None,
-            message=f"[dry_run] G1 executed '{skill_name}' speed={speed_scale}",
-            duration_ms=(time.perf_counter() - t0) * 1000.0,
-            telemetry=self.get_telemetry(),
-        )
+        return ToolResult("g1_dry", True, None, f"[dry_run] G1 executed '{skill_name}' speed={speed_scale}", (time.perf_counter() - t0) * 1000.0, self.get_telemetry())
 
     def safe_recover(self, mode: str) -> ToolResult:
         if mode == "hold":
@@ -101,3 +96,6 @@ class UnitreeG1SDK2Adapter:
             self._estop = False
             self._damping_mode = False
         return ToolResult("g1_rec", True, None, f"G1 safe_recover({mode}) ok", 0.5, self.get_telemetry())
+
+    def check_physical_success_offline(self) -> bool:
+        return not self._estop and not self._damping_mode
