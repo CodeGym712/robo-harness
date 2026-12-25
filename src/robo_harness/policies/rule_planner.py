@@ -27,17 +27,17 @@ class DeterministicRulePlanner:
         transit_z = 0.16
         speed = 0.65
         if lessons:
-            transit_z = max(transit_z, float(lessons[0].get("recommended_transit_z", 0.28)))
-            speed = min(speed, float(lessons[0].get("recommended_speed_scale", 0.35)))
-        elif recent:
-            last_fault = recent[-1].get("fault")
-            if last_fault == "STALL":
-                transit_z = 0.28
-            elif last_fault == "SLIP":
-                speed = 0.35
+            transit_z = max(transit_z, float(lessons[0].get("recommended_transit_z", 0.30)))
+            speed = min(speed, float(lessons[0].get("recommended_speed_scale", 0.45)))
 
-        xy = scene.get("detected_block_xy", [0.0, 0.0]) if skill == "pick" else scene.get("target_zone_xy", [0.3, 0.0])
-        pose = [float(xy[0]), float(xy[1]), transit_z]
+        stall_count = sum(1 for r in recent if r.get("fault") == "STALL")
+        if stall_count > 0:
+            transit_z = max(transit_z, 0.24 + 0.08 * stall_count)
+        if any(r.get("fault") == "SLIP" for r in recent):
+            speed = min(speed, 0.40)
+
+        xy = scene.get("detected_block_xy", [0.0, 0.0]) if skill == "pick" else scene.get("target_zone_xy", [0.28, 0.0])
+        pose = [float(xy[0]), float(xy[1]), round(min(0.40, transit_z), 3)]
         dt_ms = (time.perf_counter() - t0) * 1000.0
         tok_est = max(1, len(json.dumps(context, ensure_ascii=False)) // 4)
         return PlanResult(
@@ -50,4 +50,5 @@ class DeterministicRulePlanner:
             latency_ms=dt_ms,
             prompt_tokens=tok_est,
             completion_tokens=28,
+            served_model="DeterministicRulePlanner",
         )

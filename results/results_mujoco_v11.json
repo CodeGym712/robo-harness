@@ -1,0 +1,278 @@
+{
+  "benchmark": "RoboHarness v1.1 Audit-Hardened Real MuJoCo 3.x + Live LLM Evaluation",
+  "requested_model": "qwen4-35b-a3b-ud-q6_k_xl",
+  "served_models_verified": [
+    "qwen4-35b-a3b-ud-q6_k_xl"
+  ],
+  "physics_engine": "MuJoCo 3.x (LLM-commanded XY/Z, constant grip, variable 0.14-0.21m obstacle, Gaussian perception noise, real xfrc_applied impulses)",
+  "unseen_n_per_arm": 40,
+  "seen_episodes": 6,
+  "frozen_lessons_count": 2,
+  "parse_fallbacks": 0,
+  "elapsed_seconds": 179.7,
+  "summaries": {
+    "Arm_S_SyncBlocking": {
+      "arm": "Arm_S_SyncBlocking",
+      "n": 40,
+      "success_count": 0,
+      "sr_pct": 0.0,
+      "ci95_pct": [
+        0.0,
+        8.8
+      ],
+      "avg_turns": 1.0,
+      "avg_recoveries": 0.0,
+      "clamped_total": 0,
+      "blocked_total": 40,
+      "p50_llm_ms": 454.2,
+      "p95_llm_ms": 485.4,
+      "max_obs_age_ms": 534.1,
+      "min_control_hz": 1.9,
+      "taxonomy": {
+        "F2_SAFETY_BLOCKED": 40
+      }
+    },
+    "Arm_A_AsyncNoRecovery": {
+      "arm": "Arm_A_AsyncNoRecovery",
+      "n": 40,
+      "success_count": 15,
+      "sr_pct": 37.5,
+      "ci95_pct": [
+        24.2,
+        53.0
+      ],
+      "avg_turns": 2.0,
+      "avg_recoveries": 0.0,
+      "clamped_total": 0,
+      "blocked_total": 0,
+      "p50_llm_ms": 452.0,
+      "p95_llm_ms": 531.8,
+      "max_obs_age_ms": 20.1,
+      "min_control_hz": 49.7,
+      "taxonomy": {
+        "SUCCESS": 15,
+        "F4_UNRECOVERED_STALL": 12,
+        "F5_UNRECOVERED_SLIP": 13
+      }
+    },
+    "Arm_B_AsyncRecovery": {
+      "arm": "Arm_B_AsyncRecovery",
+      "n": 40,
+      "success_count": 37,
+      "sr_pct": 92.5,
+      "ci95_pct": [
+        80.1,
+        97.4
+      ],
+      "avg_turns": 3.35,
+      "avg_recoveries": 0.93,
+      "clamped_total": 0,
+      "blocked_total": 0,
+      "p50_llm_ms": 450.3,
+      "p95_llm_ms": 492.2,
+      "max_obs_age_ms": 20.2,
+      "min_control_hz": 49.8,
+      "taxonomy": {
+        "SUCCESS": 37,
+        "F6_RECOVERY_EXHAUSTED": 3
+      }
+    },
+    "Arm_C_AsyncRecoveryMem": {
+      "arm": "Arm_C_AsyncRecoveryMem",
+      "n": 40,
+      "success_count": 36,
+      "sr_pct": 90.0,
+      "ci95_pct": [
+        76.9,
+        96.0
+      ],
+      "avg_turns": 3.25,
+      "avg_recoveries": 0.75,
+      "clamped_total": 0,
+      "blocked_total": 0,
+      "p50_llm_ms": 464.9,
+      "p95_llm_ms": 533.9,
+      "max_obs_age_ms": 20.0,
+      "min_control_hz": 49.6,
+      "taxonomy": {
+        "SUCCESS": 36,
+        "F7_PHYSICAL_MISS": 1,
+        "F6_RECOVERY_EXHAUSTED": 3
+      }
+    }
+  },
+  "family_breakdown": {
+    "standard": {
+      "Arm_S_SyncBlocking": {
+        "n": 8,
+        "success": 0,
+        "sr_pct": 0.0,
+        "avg_turns": 1.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_A_AsyncNoRecovery": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_B_AsyncRecovery": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_C_AsyncRecoveryMem": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      }
+    },
+    "var_obstacle": {
+      "Arm_S_SyncBlocking": {
+        "n": 8,
+        "success": 0,
+        "sr_pct": 0.0,
+        "avg_turns": 1.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_A_AsyncNoRecovery": {
+        "n": 8,
+        "success": 4,
+        "sr_pct": 50.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_B_AsyncRecovery": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 2.5,
+        "avg_recoveries": 0.5
+      },
+      "Arm_C_AsyncRecoveryMem": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      }
+    },
+    "impulse_disturb": {
+      "Arm_S_SyncBlocking": {
+        "n": 8,
+        "success": 0,
+        "sr_pct": 0.0,
+        "avg_turns": 1.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_A_AsyncNoRecovery": {
+        "n": 8,
+        "success": 0,
+        "sr_pct": 0.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_B_AsyncRecovery": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 4.0,
+        "avg_recoveries": 1.0
+      },
+      "Arm_C_AsyncRecoveryMem": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 4.0,
+        "avg_recoveries": 1.0
+      }
+    },
+    "noisy_perception": {
+      "Arm_S_SyncBlocking": {
+        "n": 8,
+        "success": 0,
+        "sr_pct": 0.0,
+        "avg_turns": 1.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_A_AsyncNoRecovery": {
+        "n": 8,
+        "success": 3,
+        "sr_pct": 37.5,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_B_AsyncRecovery": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 2.5,
+        "avg_recoveries": 0.5
+      },
+      "Arm_C_AsyncRecoveryMem": {
+        "n": 8,
+        "success": 8,
+        "sr_pct": 100.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      }
+    },
+    "extreme_combo": {
+      "Arm_S_SyncBlocking": {
+        "n": 8,
+        "success": 0,
+        "sr_pct": 0.0,
+        "avg_turns": 1.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_A_AsyncNoRecovery": {
+        "n": 8,
+        "success": 0,
+        "sr_pct": 0.0,
+        "avg_turns": 2.0,
+        "avg_recoveries": 0.0
+      },
+      "Arm_B_AsyncRecovery": {
+        "n": 8,
+        "success": 5,
+        "sr_pct": 62.5,
+        "avg_turns": 5.75,
+        "avg_recoveries": 2.62
+      },
+      "Arm_C_AsyncRecoveryMem": {
+        "n": 8,
+        "success": 4,
+        "sr_pct": 50.0,
+        "avg_turns": 6.25,
+        "avg_recoveries": 2.75
+      }
+    }
+  },
+  "paired_mcnemar": {
+    "S_vs_A": {
+      "b_only": 15,
+      "a_only": 0,
+      "p_value": 6.1e-05
+    },
+    "A_vs_B": {
+      "b_only": 22,
+      "a_only": 0,
+      "p_value": 0.0
+    },
+    "A_vs_C": {
+      "b_only": 21,
+      "a_only": 0,
+      "p_value": 1e-06
+    },
+    "B_vs_C": {
+      "b_only": 0,
+      "a_only": 1,
+      "p_value": 1.0
+    }
+  }
+}

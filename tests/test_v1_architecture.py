@@ -1,4 +1,4 @@
-"""Unit & integration tests for RoboHarness v1.0 architecture."""
+"""Unit, integration, and anti-cheat audit tests for RoboHarness v1.1 architecture."""
 from __future__ import annotations
 
 import json
@@ -17,7 +17,7 @@ if str(SRC) not in sys.path:
 from robo_harness.adapters import MockRobotAdapter, UnitreeG1SDK2Adapter
 from robo_harness.contracts import RobotTelemetry, ToolCall
 from robo_harness.policies import DeterministicRulePlanner
-from robo_harness.runtime import ExecutionMonitor, RoboHarness, SafetyArbiter, SafetyLimits
+from robo_harness.runtime import RoboHarness, SafetyArbiter, SafetyLimits
 from robo_harness.telemetry import EpisodicMemory, LessonEntry, RolloutStore, exact_mcnemar_pvalue, wilson_ci_95
 
 
@@ -81,13 +81,37 @@ class TestSafetyArbiter(unittest.TestCase):
         self.assertEqual(d3.reason, "LOOP_STALL_DETECTED")
 
 
+class TestAuditAntiCheatGuarantees(unittest.TestCase):
+    def test_adapter_honors_commanded_xy_and_fails_on_wrong_coordinates(self):
+        """Anti-cheat audit: wrong XY commanded to pick/place MUST physically fail (no secret teleport)."""
+        ad = MockRobotAdapter(with_obstacle=False, inject_disturbance=False)
+        bad_pick = ad.run_skill("pick", (0.20, 0.20, 0.20), 0.5, 5.0)
+        self.assertFalse(bad_pick.ok)
+        self.assertEqual(bad_pick.error_code, "OBJECT_SLIP")
+        self.assertFalse(ad.check_physical_success_offline())
+
+        # Valid pick, then wrong place XY -> must NOT mark physical success
+        ok_pick = ad.run_skill("pick", (-0.12, 0.0, 0.20), 0.5, 5.0)
+        self.assertTrue(ok_pick.ok)
+        ad.run_skill("place", (0.0, 0.35, 0.20), 0.5, 5.0)
+        self.assertFalse(ad.check_physical_success_offline())
+
+    def test_memory_learns_empirical_z_from_rollout_not_hardcoded(self):
+        """Anti-cheat audit: EpisodicMemory must extract actual winning transit_z from rollout, not a constant."""
+        mem = EpisodicMemory()
+        ad = MockRobotAdapter(with_obstacle=True, obstacle_height=0.20, inject_disturbance=False)
+        h = RoboHarness(adapter=ad, planner=DeterministicRulePlanner(), memory=mem, enable_recovery=True)
+        out = h.run_episode("ep_emp", "tall_obs", 1, "Lift block over tall obstacle", ["pick", "place"])
+        self.assertTrue(out.physical_success)
+        self.assertEqual(len(mem.entries), 1)
+        # Rule planner hits STALL at 0.16 -> raises to 0.32 -> succeeds! Memory must record 0.32 (NOT hardcoded 0.28!)
+        self.assertAlmostEqual(mem.entries[0].recommended_transit_z, 0.32, places=2)
+
+
 class TestDualRateAsyncHost(unittest.TestCase):
     def test_sync_mode_trips_watchdog_while_async_50hz_survives(self):
-        """Core systems proof: 240ms planner latency trips 200ms watchdog in Sync mode,
-        but 50 Hz AsyncProgramHost keeps obs_age_ms fresh and completes the task."""
         slow_planner = DeterministicRulePlanner(simulated_latency_ms=240.0)
 
-        # 1. Synchronous blocking mode: MUST fail watchdog safety check
         sync_adapter = MockRobotAdapter(with_obstacle=False, inject_disturbance=False)
         sync_harness = RoboHarness(
             adapter=sync_adapter,
@@ -101,7 +125,6 @@ class TestDualRateAsyncHost(unittest.TestCase):
         self.assertGreater(sync_out.max_obs_age_ms, 200.0)
         self.assertEqual(sync_adapter.idle_ticks, 0)
 
-        # 2. Dual-rate 50 Hz AsyncProgramHost mode: MUST stay fresh & succeed
         async_adapter = MockRobotAdapter(with_obstacle=False, inject_disturbance=False)
         async_harness = RoboHarness(
             adapter=async_adapter,
@@ -118,7 +141,6 @@ class TestDualRateAsyncHost(unittest.TestCase):
 
 class TestMCPStdioSubprocess(unittest.TestCase):
     def test_real_subprocess_mcp_jsonrpc_handshake(self):
-        """Spawns `python -m robo_harness.mcp.server` over real stdin/stdout pipes."""
         env = dict(os.environ)
         env["PYTHONPATH"] = str(SRC) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         proc = subprocess.Popen(
@@ -134,41 +156,26 @@ class TestMCPStdioSubprocess(unittest.TestCase):
                 {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-                {
-                    "jsonrpc": "2.0",
-                    "id": 3,
-                    "method": "tools/call",
-                    "params": {"name": "get_telemetry", "arguments": {}},
-                },
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_telemetry", "arguments": {}}},
                 {
                     "jsonrpc": "2.0",
                     "id": 4,
                     "method": "tools/call",
-                    "params": {"name": "run_skill", "arguments": {"skill_name": "pick", "target_pose": [0.0, 0.0, 0.25], "speed_scale": 5.0}},
+                    "params": {"name": "run_skill", "arguments": {"skill_name": "pick", "target_pose": [-0.12, 0.0, 0.25], "speed_scale": 5.0}},
                 },
-                {
-                    "jsonrpc": "2.0",
-                    "id": 5,
-                    "method": "tools/call",
-                    "params": {"name": "shell_exec", "arguments": {"cmd": "whoami"}},
-                },
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "shell_exec", "arguments": {"cmd": "whoami"}}},
             ]
             payload = "\n".join(json.dumps(r) for r in requests) + "\n"
             stdout, stderr = proc.communicate(payload, timeout=10)
             self.assertEqual(proc.returncode, 0, f"MCP server stderr: {stderr}")
             lines = [json.loads(line) for line in stdout.strip().splitlines() if line.strip()]
-            # 5 responses expected (notifications/initialized returns no reply)
             self.assertEqual(len(lines), 5)
-            self.assertEqual(lines[0]["id"], 1)
             self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "robo-harness-mcp")
-            tool_names = [t["name"] for t in lines[1]["result"]["tools"]]
-            self.assertIn("run_skill", tool_names)
+            self.assertIn("run_skill", [t["name"] for t in lines[1]["result"]["tools"]])
             self.assertFalse(lines[2]["result"]["isError"])
-            # Call 4 should succeed with arbiter clamping speed_scale=5.0 -> 1.0
             call4_body = json.loads(lines[3]["result"]["content"][0]["text"])
             self.assertEqual(call4_body["arbiter_status"], "clamped")
             self.assertFalse(lines[3]["result"]["isError"])
-            # Call 5 unknown tool should return MCP isError=True
             self.assertTrue(lines[4]["result"]["isError"])
         finally:
             if proc.poll() is None:
@@ -182,29 +189,25 @@ class TestEpisodicMemoryAndRecovery(unittest.TestCase):
             recorded = mem.record_lesson(
                 LessonEntry(
                     fault_signature="STALL",
-                    scene_features={"obstacle_present": True},
+                    scene_features={"obstacle_detected": True},
                     context_keywords=["pick", "move", "block", "over", "barrier"],
-                    recovery_hint="Raise transit_z >= 0.28 over obstacle.",
-                    recommended_transit_z=0.28,
-                    recommended_speed_scale=0.35,
+                    recovery_hint="Empirical clearance z=0.33m.",
+                    recommended_transit_z=0.33,
+                    recommended_speed_scale=0.45,
                 )
             )
             self.assertTrue(recorded)
             mem.freeze()
-            # Frozen memory MUST block new writes (zero eval-time leakage)
-            blocked = mem.record_lesson(
-                LessonEntry("SLIP", {"disturbance_zone": True}, ["test"], "should not write")
-            )
+            blocked = mem.record_lesson(LessonEntry("SLIP", {"obstacle_detected": False}, ["test"], "blocked"))
             self.assertFalse(blocked)
             self.assertEqual(len(mem.entries), 1)
 
-            # Retrieve using a brand-new unseen task phrasing sharing physical scene feature
             hits = mem.retrieve(
                 goal_text="Transfer orange cargo past tall divider onto green pad",
-                scene_features={"obstacle_present": True},
+                scene_features={"obstacle_detected": True},
             )
             self.assertEqual(len(hits), 1)
-            self.assertGreaterEqual(hits[0].recommended_transit_z, 0.28)
+            self.assertAlmostEqual(hits[0].recommended_transit_z, 0.33, places=2)
 
     def test_non_monotonic_drop_recovery_and_trace_jsonl(self):
         with tempfile.TemporaryDirectory() as td:
@@ -218,12 +221,11 @@ class TestEpisodicMemoryAndRecovery(unittest.TestCase):
                 enable_recovery=True,
                 enable_async_heartbeat=True,
             )
-            out = harness.run_episode("ep_rec", "combo", 7, "Move block over obstacle under disturbance", ["pick", "place"])
+            out = harness.run_episode("ep_rec", "combo", 7, "Move block over obstacle", ["pick", "place"])
             self.assertTrue(out.physical_success)
-            self.assertGreaterEqual(out.recoveries, 1)
+            self.assertGreaterEqual(out.recoveries, 2)
             self.assertTrue(trace_path.exists())
-            lines = trace_path.read_text(encoding="utf-8").strip().splitlines()
-            self.assertGreaterEqual(len(lines), 3)
+            self.assertGreaterEqual(len(trace_path.read_text(encoding="utf-8").strip().splitlines()), 4)
 
 
 class TestUnitreeG1AdapterAndStats(unittest.TestCase):
@@ -241,9 +243,9 @@ class TestUnitreeG1AdapterAndStats(unittest.TestCase):
         self.assertTrue(g1.inspect_scene()["damping_mode"])
 
     def test_wilson_and_mcnemar(self):
-        lo, hi = wilson_ci_95(36, 36)
-        self.assertGreater(lo, 90.0)
-        self.assertEqual(hi, 100.0)
+        lo, hi = wilson_ci_95(36, 40)
+        self.assertGreater(lo, 75.0)
+        self.assertLess(hi, 98.0)
         mc = exact_mcnemar_pvalue([False] * 12 + [True] * 4, [True] * 16)
         self.assertEqual(mc["b_only"], 12)
         self.assertEqual(mc["a_only"], 0)

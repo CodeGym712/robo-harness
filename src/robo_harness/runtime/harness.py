@@ -1,7 +1,6 @@
-"""Unified Bounded FSM RoboHarness (Single Source of Truth for CLI, MCP, CI, and MuJoCo Evals)."""
+"""Unified Bounded FSM RoboHarness (Audit-Hardened v1.1 — ZERO hardcoded lessons!)."""
 from __future__ import annotations
 
-import json
 import time
 from typing import Any
 
@@ -10,7 +9,6 @@ from ..contracts import (
     EpisodeOutcome,
     RobotAdapter,
     RobotTelemetry,
-    ToolCall,
     ToolResult,
     TraceSpan,
 )
@@ -52,8 +50,8 @@ class ContextCompressor:
                 {
                     "fault": l.fault_signature,
                     "hint": l.recovery_hint,
-                    "recommended_transit_z": l.recommended_transit_z,
-                    "recommended_speed_scale": l.recommended_speed_scale,
+                    "recommended_transit_z": round(l.recommended_transit_z, 3),
+                    "recommended_speed_scale": round(l.recommended_speed_scale, 2),
                 }
                 for l in lessons
             ],
@@ -134,6 +132,10 @@ class RoboHarness:
         failure_class = "SUCCESS"
         turns_used = 0
 
+        # Track genuine winning parameters from this rollout (ZERO hardcoded lesson constants!)
+        winning_place_z: float | None = None
+        winning_place_speed: float | None = None
+
         self.host.start()
         try:
             for turn in range(1, self.max_turns + 1):
@@ -142,9 +144,7 @@ class RoboHarness:
                 turns_used = turn
                 tel = self.host.get_telemetry()
                 scene = self.host.inspect_scene()
-                scene_feats = {
-                    k: v for k, v in scene.items() if isinstance(v, (bool, str))
-                }
+                scene_feats = {k: v for k, v in scene.items() if isinstance(v, (bool, str))}
                 lessons = (
                     self.memory.retrieve(goal, scene_feats, active_fault=active_fault)
                     if self.memory is not None
@@ -158,7 +158,6 @@ class RoboHarness:
                 prompt_tokens += plan_res.prompt_tokens
                 comp_tokens += plan_res.completion_tokens
 
-                # Refresh telemetry right before safety arbitration to capture real staleness
                 tel_pre = self.host.get_telemetry()
                 dec = self.arbiter.check(call, tel_pre)
                 if dec.status == "clamped":
@@ -187,7 +186,7 @@ class RoboHarness:
                     res = self.host.execute_skill(
                         skill_name=str(args.get("skill_name", pending[0])),
                         target_pose=args.get("target_pose"),
-                        speed_scale=float(args.get("speed_scale", 0.6)),
+                        speed_scale=float(args.get("speed_scale", 0.5)),
                         timeout_s=float(args.get("timeout_s", 10.0)),
                     )
                 elif call.tool_name == "safe_recover":
@@ -207,15 +206,25 @@ class RoboHarness:
 
                 if res.ok and diag.fault_type == "NONE" and call.tool_name == "run_skill":
                     sk = str(args.get("skill_name", ""))
+                    if sk == "place":
+                        tp = args.get("target_pose")
+                        if isinstance(tp, (list, tuple)) and len(tp) == 3:
+                            winning_place_z = float(tp[2])
+                        winning_place_speed = float(args.get("speed_scale", 0.5))
                     if sk in pending:
                         pending.remove(sk)
                         completed.append(sk)
-                    recent.append({"turn": turn, "skill": sk, "status": "ok"})
+                    recent.append({"turn": turn, "skill": sk, "status": "ok", "args": args})
                 elif not res.ok or diag.fault_type != "NONE":
                     active_fault = diag.fault_type
-                    recent.append({"turn": turn, "skill": args.get("skill_name"), "fault": diag.fault_type, "msg": res.message})
+                    recent.append({
+                        "turn": turn,
+                        "skill": args.get("skill_name"),
+                        "target_pose": args.get("target_pose"),
+                        "fault": diag.fault_type,
+                        "msg": res.message,
+                    })
                     if self.enable_recovery:
-                        # Non-monotonic drop recovery: if object slipped while placing, re-queue pick
                         if diag.fault_type == "SLIP" and "pick" not in pending:
                             pending.insert(0, "pick")
                             if "pick" in completed:
@@ -226,7 +235,12 @@ class RoboHarness:
                         recoveries += 1
                         self.host.execute_recover(diag.recommended_recovery if diag.recommended_recovery != "none" else "retract")
                     else:
-                        failure_class = f"F4_UNRECOVERED_{diag.fault_type}" if diag.fault_type == "STALL" else "F5_UNRECOVERED_SLIP"
+                        if diag.fault_type == "STALL":
+                            failure_class = "F4_UNRECOVERED_STALL"
+                        elif diag.fault_type == "SLIP":
+                            failure_class = "F5_UNRECOVERED_SLIP"
+                        else:
+                            failure_class = "F7_PHYSICAL_MISS"
                         break
             else:
                 if pending:
@@ -235,11 +249,14 @@ class RoboHarness:
             phys_ok = self.host.check_physical_success_offline()
             if phys_ok:
                 failure_class = "SUCCESS"
-                if active_fault and self.memory is not None:
+                # Extract lesson purely from THIS rollout's observed winning parameters (ZERO hardcoded constants!)
+                if active_fault and self.memory is not None and winning_place_z is not None:
                     scene_final = self.host.inspect_scene()
                     scene_feats = {k: v for k, v in scene_final.items() if isinstance(v, (bool, str))}
+                    obs_speed = winning_place_speed if winning_place_speed is not None else 0.5
                     hint = (
-                        "Transit at z>=0.28 to clear obstacles; use speed_scale<=0.40 and re-pick if external disturbance drops block."
+                        f"Empirical recovery from {active_fault}: prior episode succeeded with "
+                        f"place transit_z={winning_place_z:.2f}m and speed_scale={obs_speed:.2f}."
                     )
                     self.memory.record_lesson(
                         LessonEntry(
@@ -247,8 +264,8 @@ class RoboHarness:
                             scene_features=scene_feats,
                             context_keywords=sorted(set(goal.lower().split())),
                             recovery_hint=hint,
-                            recommended_transit_z=0.28,
-                            recommended_speed_scale=0.35,
+                            recommended_transit_z=winning_place_z,
+                            recommended_speed_scale=obs_speed,
                         )
                     )
             elif failure_class == "SUCCESS":

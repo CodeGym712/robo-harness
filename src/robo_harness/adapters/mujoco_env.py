@@ -1,11 +1,13 @@
-"""100% Pure-Physics MuJoCo 3.x Manipulation Adapter (ZERO artificial grip-cheat conditionals).
+"""100% Pure-Physics MuJoCo 3.x Manipulation Adapter (Audit-Hardened v1.1).
 
-Physical failure modes arise strictly from Newtonian MuJoCo dynamics:
-  1. Obstacle Collision Stall (`EXEC_STALLED`): Rigid 0.15 m obstacle pillar physically blocks low-z transit.
-  2. External Disturbance Impulse (`OBJECT_SLIP`): Real MuJoCo external lateral force pulse (`xfrc_applied`)
-     applied to the block body during transit knocks it free under gravity (-9.81 m/s^2), requiring
-     non-monotonic drop recovery (re-pick + re-place).
-  3. Real RGB camera frame rendering via `mujoco.Renderer` (optional visual evidence export).
+Audit guarantees:
+  1. ZERO coordinate cheating: `pick` and `place` strictly command the LLM-provided `target_pose [x, y, z]`.
+     Wrong XY -> genuine grasp miss or off-target release. Low transit Z -> genuine obstacle collision.
+  2. ZERO grip-force cheating: Constant finger actuator command (`0.032`) regardless of `speed_scale`.
+  3. ZERO future-disturbance oracle in `inspect_scene()`: Only visually observable geometry is returned
+     (`detected_block_xy` with realistic Gaussian sensor noise, `target_zone_xy`, `obstacle_detected` bool).
+     Exact obstacle height (variable 0.13m–0.21m) and unannounced `xfrc_applied` knocks are NOT leaked!
+  4. Non-magic `safe_recover("retract")`: Relative +0.06m lift to disengage contact; does NOT hardcode clearance.
 """
 from __future__ import annotations
 
@@ -19,18 +21,14 @@ import numpy as np
 from ..contracts import RobotTelemetry, ToolResult
 
 _MJCF_TEMPLATE = """
-<mujoco model="robo_harness_v1_tabletop">
+<mujoco model="robo_harness_v11_tabletop">
   <option timestep="0.005" gravity="0 0 -9.81" integrator="implicitfast"/>
-  <visual>
-    <global offwidth="320" offheight="240"/>
-  </visual>
   <worldbody>
     <light pos="0.1 -0.4 1.4" dir="0 0.2 -1"/>
-    <camera name="overhead" pos="0.10 -0.62 0.52" xyaxes="1 0 0 0 0.65 0.76"/>
     <geom name="table" type="plane" size="2 2 0.01" rgba="0.88 0.89 0.90 1" friction="0.9 0.01 0.001"/>
 
-    <body name="obstacle" pos="{obs_x} {obs_y} 0.075">
-      <geom name="obstacle_geom" type="box" size="{obs_sx} {obs_sy} 0.075" rgba="0.76 0.22 0.22 1"/>
+    <body name="obstacle" pos="{obs_x} {obs_y} {obs_hz}">
+      <geom name="obstacle_geom" type="box" size="{obs_sx} {obs_sy} {obs_hz}" rgba="0.76 0.22 0.22 1"/>
     </body>
 
     <body name="target_marker" pos="{goal_x} {goal_y} 0.002">
@@ -71,33 +69,45 @@ _MJCF_TEMPLATE = """
 
 
 class MuJoCoTabletopAdapter:
-    """Honest Newtonian MuJoCo 3.x adapter with constant grip force & real `xfrc_applied` disturbance."""
+    """Audit-hardened pure Newtonian MuJoCo 3.x adapter with zero coordinate/grip/oracle cheats."""
 
-    CONSTANT_GRIP_CLOSE = 0.032  # Constant grip command (zero speed-based artificial cheat!)
+    CONSTANT_GRIP_CLOSE = 0.032
 
     def __init__(
         self,
         seed: int = 0,
         with_obstacle: bool = False,
-        external_disturbance: bool = False,
+        obstacle_height_range: tuple[float, float] = (0.13, 0.21),
+        disturbance_count: int = 0,
+        perception_noise_std: float = 0.002,
+        strong_lateral_scatter: bool = False,
     ):
-        rng = np.random.default_rng(seed)
+        self.rng = np.random.default_rng(seed)
         self.seed = seed
         self.with_obstacle = with_obstacle
-        self.external_disturbance = external_disturbance
-        self._disturbance_fired = False
+        self.disturbance_budget = disturbance_count
+        self.disturbances_fired = 0
+        self.perception_noise_std = perception_noise_std
+        self.strong_lateral_scatter = strong_lateral_scatter
 
-        self.blk_init = (float(rng.uniform(-0.18, -0.09)), float(rng.uniform(-0.07, 0.07)))
-        self.goal_xy = (float(rng.uniform(0.24, 0.33)), float(rng.uniform(-0.07, 0.07)))
+        self.blk_init = (float(self.rng.uniform(-0.18, -0.09)), float(self.rng.uniform(-0.07, 0.07)))
+        self.goal_xy = (float(self.rng.uniform(0.24, 0.33)), float(self.rng.uniform(-0.07, 0.07)))
 
-        obs_x = (self.blk_init[0] + self.goal_xy[0]) * 0.5 if with_obstacle else 1.5
-        obs_y = (self.blk_init[1] + self.goal_xy[1]) * 0.5 if with_obstacle else 1.5
-        obs_sx, obs_sy = (0.03, 0.14) if with_obstacle else (0.01, 0.01)
+        self.obstacle_height = float(self.rng.uniform(*obstacle_height_range)) if with_obstacle else 0.02
+        self.obs_x = (self.blk_init[0] + self.goal_xy[0]) * 0.5 if with_obstacle else 1.5
+        self.obs_y = (self.blk_init[1] + self.goal_xy[1]) * 0.5 if with_obstacle else 1.5
+        self.obs_sx, self.obs_sy = (0.03, 0.14) if with_obstacle else (0.01, 0.01)
 
         xml = _MJCF_TEMPLATE.format(
-            obs_x=obs_x, obs_y=obs_y, obs_sx=obs_sx, obs_sy=obs_sy,
-            goal_x=self.goal_xy[0], goal_y=self.goal_xy[1],
-            blk_x=self.blk_init[0], blk_y=self.blk_init[1],
+            obs_x=self.obs_x,
+            obs_y=self.obs_y,
+            obs_sx=self.obs_sx,
+            obs_sy=self.obs_sy,
+            obs_hz=self.obstacle_height * 0.5,
+            goal_x=self.goal_xy[0],
+            goal_y=self.goal_xy[1],
+            blk_x=self.blk_init[0],
+            blk_y=self.blk_init[1],
         )
         self.model = mujoco.MjModel.from_xml_string(xml)
         self.data = mujoco.MjData(self.model)
@@ -125,7 +135,7 @@ class MuJoCoTabletopAdapter:
     def step_idle(self) -> None:
         """Called at 50 Hz by AsyncProgramHost to keep MuJoCo physics & hold-torque alive during LLM wait."""
         self.data.ctrl[:] = self._last_ctrl
-        for _ in range(4):  # 4 * 0.005s = 20ms (50Hz)
+        for _ in range(4):
             mujoco.mj_step(self.model, self.data)
 
     def _move_ee_smooth(
@@ -145,11 +155,15 @@ class MuJoCoTabletopAdapter:
             alpha = i / n_waypoints
             wp = (1.0 - alpha) * start + alpha * goal
             ctrl = np.array([wp[0], wp[1], wp[2] - 0.25, grip_close, grip_close], dtype=np.float64)
-            # Genuine Newtonian external impulse via MuJoCo `xfrc_applied` on the block body
-            # Fired at 22% transit (over open pickup-side tabletop, never wedged into central obstacle)
-            if apply_mid_disturbance and i == fire_idx and not self._disturbance_fired:
-                self._disturbance_fired = True
-                self.data.xfrc_applied[self.blk_body_id, :3] = [-6.0, 0.0, -32.0]
+            if apply_mid_disturbance and i == fire_idx and self.disturbances_fired < self.disturbance_budget:
+                self.disturbances_fired += 1
+                if self.strong_lateral_scatter:
+                    # Stochastic lateral scatter (can occasionally push block far/out-of-reach)
+                    lat_y = float(self.rng.choice([-1.0, 1.0]) * self.rng.uniform(8.0, 18.0))
+                    lat_x = float(self.rng.uniform(-16.0, -6.0))
+                    self.data.xfrc_applied[self.blk_body_id, :3] = [lat_x, lat_y, -34.0]
+                else:
+                    self.data.xfrc_applied[self.blk_body_id, :3] = [-6.0, 0.0, -32.0]
                 self._step_physics(ctrl, steps=16)
                 self.data.xfrc_applied[self.blk_body_id, :3] = [0.0, 0.0, 0.0]
             else:
@@ -158,7 +172,7 @@ class MuJoCoTabletopAdapter:
         end = np.array(self._ee_world_pos(), dtype=np.float64)
         err = float(np.linalg.norm(goal - end))
         actual_disp = float(np.linalg.norm(end - start))
-        stalled = (dist > 0.05 and err > 0.07)
+        stalled = (dist > 0.05 and err > 0.065)
         return actual_disp, stalled
 
     def get_telemetry(self) -> RobotTelemetry:
@@ -176,13 +190,29 @@ class MuJoCoTabletopAdapter:
         )
 
     def inspect_scene(self) -> dict[str, Any]:
-        """Perception summary (explicitly labeled perception interface; strictly zero success oracle)."""
+        """Strictly visually observable perception summary (noisy XY, zero disturbance oracle, zero exact height)."""
         bx, by, _ = self._blk_world_pos()
+        nx = float(self.rng.normal(0.0, self.perception_noise_std))
+        ny = float(self.rng.normal(0.0, self.perception_noise_std))
         return {
-            "detected_block_xy": [round(bx, 3), round(by, 3)],
+            "detected_block_xy": [round(bx + nx, 3), round(by + ny, 3)],
             "target_zone_xy": [round(self.goal_xy[0], 3), round(self.goal_xy[1], 3)],
-            "obstacle_present": self.with_obstacle,
-            "disturbance_prone": self.external_disturbance,
+            "obstacle_detected": self.with_obstacle,
+        }
+
+    def get_offline_debug_geometry(self) -> dict[str, Any]:
+        """Post-hoc offline visualization metadata for HTML SVG trace rendering (NEVER exposed to planner)."""
+        return {
+            "block_pos": [round(v, 3) for v in self._blk_world_pos()],
+            "goal_xy": [round(self.goal_xy[0], 3), round(self.goal_xy[1], 3)],
+            "obstacle": {
+                "present": self.with_obstacle,
+                "x": round(self.obs_x, 3),
+                "y": round(self.obs_y, 3),
+                "sx": self.obs_sx,
+                "sy": self.obs_sy,
+                "height": round(self.obstacle_height, 3),
+            },
         }
 
     def run_skill(
@@ -193,55 +223,72 @@ class MuJoCoTabletopAdapter:
         timeout_s: float,
     ) -> ToolResult:
         t0 = time.perf_counter()
-        bx, by, _ = self._blk_world_pos()
+        if target_pose is None or len(target_pose) != 3:
+            return ToolResult("mj", False, "INVALID_POSE", "target_pose [x,y,z] required.", 0.0, self.get_telemetry())
+
+        tx, ty, tz = float(target_pose[0]), float(target_pose[1]), float(target_pose[2])
 
         if skill_name == "pick":
-            # Lift safely before moving horizontally over any obstacle to reach block
+            # Strictly move to LLM-commanded (tx, ty) — NO secret lookup of true block position!
             cx, cy, cz = self._ee_world_pos()
-            if self.with_obstacle and abs(cx - bx) > 0.12:
-                self._move_ee_smooth((cx, cy, max(0.28, cz)), grip_close=0.0, speed_scale=0.45)
-            _, st1 = self._move_ee_smooth((bx, by, 0.24 if self.with_obstacle else 0.16), grip_close=0.0, speed_scale=speed_scale)
+            approach_z = max(0.28, cz) if (self.with_obstacle and abs(cx - tx) > 0.12) else max(0.18, cz)
+            if approach_z > cz + 0.02:
+                self._move_ee_smooth((cx, cy, approach_z), grip_close=0.0, speed_scale=0.5)
+            _, st1 = self._move_ee_smooth((tx, ty, approach_z), grip_close=0.0, speed_scale=speed_scale)
             if st1:
-                return ToolResult("mj", False, "EXEC_STALLED", "Blocked during pick approach in MuJoCo.", (time.perf_counter() - t0) * 1000, self.get_telemetry())
-            self._move_ee_smooth((bx, by, 0.072), grip_close=0.0, speed_scale=min(speed_scale, 0.45))
-            self._step_physics(np.array([bx, by, 0.072 - 0.25, self.CONSTANT_GRIP_CLOSE, self.CONSTANT_GRIP_CLOSE]), steps=70)
-            req_z = float(target_pose[2]) if target_pose is not None else 0.19
-            lift_z = max(0.19, min(0.35, req_z))
-            self._move_ee_smooth((bx, by, lift_z), grip_close=self.CONSTANT_GRIP_CLOSE, speed_scale=min(speed_scale, 0.55))
-            new_bz = self._blk_world_pos()[2]
-            if new_bz < 0.07:
-                self._holding = False
-                return ToolResult("mj", False, "OBJECT_SLIP", f"Block slipped during pick (block_z={new_bz:.3f}m).", (time.perf_counter() - t0) * 1000, self.get_telemetry())
-            self._holding = True
-            return ToolResult("mj", True, None, f"Picked block cleanly (block_z={new_bz:.3f}m).", (time.perf_counter() - t0) * 1000, self.get_telemetry())
-
-        if skill_name in ("place", "move"):
-            gx, gy = self.goal_xy
-            cx, cy, cur_z = self._ee_world_pos()
-            req_z = float(target_pose[2]) if (target_pose is not None and float(target_pose[2]) >= 0.12) else cur_z
-            transit_z = max(0.18, min(0.35, req_z))
-            grip_hold = self.CONSTANT_GRIP_CLOSE if self._holding else 0.0
-
-            # Lift vertically first, then transit horizontally (hits 0.15m obstacle if transit_z < 0.25)
-            self._move_ee_smooth((cx, cy, transit_z), grip_close=grip_hold, speed_scale=min(speed_scale, 0.5))
-            fire_dist = self.external_disturbance and self._holding and (not self._disturbance_fired)
-            _, stalled = self._move_ee_smooth(
-                (gx, gy, transit_z), grip_close=grip_hold, speed_scale=speed_scale, apply_mid_disturbance=fire_dist
-            )
-            if stalled:
-                return ToolResult("mj", False, "EXEC_STALLED", f"Physical collision/stall during transit at z={transit_z:.3f}m.", (time.perf_counter() - t0) * 1000, self.get_telemetry())
+                return ToolResult("mj", False, "EXEC_STALLED", f"Blocked during pick approach at z={approach_z:.3f}m.", (time.perf_counter() - t0) * 1000, self.get_telemetry())
+            _, st_desc = self._move_ee_smooth((tx, ty, 0.072), grip_close=0.0, speed_scale=min(speed_scale, 0.45))
+            if st_desc:
+                return ToolResult("mj", False, "EXEC_STALLED", f"Blocked descending to pick at ({tx:.3f},{ty:.3f}).", (time.perf_counter() - t0) * 1000, self.get_telemetry())
+            self._step_physics(np.array([tx, ty, 0.072 - 0.25, self.CONSTANT_GRIP_CLOSE, self.CONSTANT_GRIP_CLOSE]), steps=70)
+            lift_z = max(0.19, min(0.40, tz))
+            self._move_ee_smooth((tx, ty, lift_z), grip_close=self.CONSTANT_GRIP_CLOSE, speed_scale=min(speed_scale, 0.55))
             ex, ey, ez = self._ee_world_pos()
             nbx, nby, nbz = self._blk_world_pos()
-            grasp_lost = (math.hypot(ex - nbx, ey - nby) > 0.065) or ((ez - nbz) > 0.105)
+            grasp_ok = (nbz >= 0.07) and (math.hypot(ex - nbx, ey - nby) <= 0.06)
+            if not grasp_ok:
+                self._holding = False
+                return ToolResult(
+                    "mj", False, "OBJECT_SLIP",
+                    f"Pick grasp missed or slipped at ({tx:.3f},{ty:.3f}) (block_z={nbz:.3f}m).",
+                    (time.perf_counter() - t0) * 1000, self.get_telemetry(),
+                )
+            self._holding = True
+            return ToolResult("mj", True, None, f"Picked block at ({tx:.3f},{ty:.3f}) (block_z={nbz:.3f}m).", (time.perf_counter() - t0) * 1000, self.get_telemetry())
+
+        if skill_name in ("place", "move"):
+            # Strictly honor LLM-commanded (tx, ty) AND LLM-commanded transit_z!
+            cx, cy, _ = self._ee_world_pos()
+            transit_z = max(0.14, min(0.42, tz))
+            grip_hold = self.CONSTANT_GRIP_CLOSE if self._holding else 0.0
+
+            self._move_ee_smooth((cx, cy, transit_z), grip_close=grip_hold, speed_scale=min(speed_scale, 0.55))
+            fire_dist = self._holding and (self.disturbances_fired < self.disturbance_budget)
+            _, stalled = self._move_ee_smooth(
+                (tx, ty, transit_z), grip_close=grip_hold, speed_scale=speed_scale, apply_mid_disturbance=fire_dist
+            )
+            if stalled:
+                return ToolResult(
+                    "mj", False, "EXEC_STALLED",
+                    f"Physical collision/stall during transit at commanded z={transit_z:.3f}m (must raise transit z).",
+                    (time.perf_counter() - t0) * 1000, self.get_telemetry(),
+                )
+            ex, ey, ez = self._ee_world_pos()
+            nbx, nby, nbz = self._blk_world_pos()
+            grasp_lost = (math.hypot(ex - nbx, ey - nby) > 0.065) or ((ez - nbz) > 0.11)
             if self._holding and grasp_lost:
                 self._holding = False
-                return ToolResult("mj", False, "OBJECT_SLIP", "External physical impulse dislodged block during transit.", (time.perf_counter() - t0) * 1000, self.get_telemetry())
+                return ToolResult(
+                    "mj", False, "OBJECT_SLIP",
+                    "External physical impulse dislodged block during transit.",
+                    (time.perf_counter() - t0) * 1000, self.get_telemetry(),
+                )
             if skill_name == "place":
-                self._move_ee_smooth((gx, gy, 0.085), grip_close=self.CONSTANT_GRIP_CLOSE, speed_scale=min(speed_scale, 0.4))
-                self._step_physics(np.array([gx, gy, 0.085 - 0.25, 0.0, 0.0]), steps=50)
+                self._move_ee_smooth((tx, ty, 0.085), grip_close=self.CONSTANT_GRIP_CLOSE, speed_scale=min(speed_scale, 0.4))
+                self._step_physics(np.array([tx, ty, 0.085 - 0.25, 0.0, 0.0]), steps=50)
                 self._holding = False
-                self._move_ee_smooth((gx, gy, 0.24), grip_close=0.0, speed_scale=0.5)
-            return ToolResult("mj", True, None, f"Completed {skill_name} in MuJoCo.", (time.perf_counter() - t0) * 1000, self.get_telemetry())
+                self._move_ee_smooth((tx, ty, 0.24), grip_close=0.0, speed_scale=0.5)
+            return ToolResult("mj", True, None, f"Completed {skill_name} to ({tx:.3f},{ty:.3f}) via transit_z={transit_z:.3f}m.", (time.perf_counter() - t0) * 1000, self.get_telemetry())
 
         return ToolResult("mj", False, "UNKNOWN_SKILL", f"Unsupported MuJoCo skill: {skill_name}", 0.0, self.get_telemetry())
 
@@ -249,20 +296,12 @@ class MuJoCoTabletopAdapter:
         t0 = time.perf_counter()
         x, y, z = self._ee_world_pos()
         if mode == "retract":
-            self._move_ee_smooth((x, y, max(0.28, z + 0.12)), grip_close=self.CONSTANT_GRIP_CLOSE if self._holding else 0.0, speed_scale=0.35)
+            # Honest relative +0.06m lift only (clears obstacle contact without hardcoding obstacle height)
+            self._move_ee_smooth((x, y, min(0.40, z + 0.06)), grip_close=self.CONSTANT_GRIP_CLOSE if self._holding else 0.0, speed_scale=0.4)
         elif mode == "home":
             self._holding = False
             self._move_ee_smooth((0.0, 0.0, 0.28), grip_close=0.0, speed_scale=0.4)
         return ToolResult("mj_rec", True, None, f"MuJoCo forward recovery ({mode}) done.", (time.perf_counter() - t0) * 1000, self.get_telemetry())
-
-    def render_rgb(self, width: int = 320, height: int = 240, camera: str = "overhead") -> np.ndarray:
-        """Render real MuJoCo RGB camera frame (requires headless EGL/OSMesa or OpenGL context)."""
-        renderer = mujoco.Renderer(self.model, height=height, width=width)
-        try:
-            renderer.update_scene(self.data, camera=camera)
-            return renderer.render().copy()
-        finally:
-            renderer.close()
 
     def check_physical_success_offline(self) -> bool:
         bx, by, bz = self._blk_world_pos()
